@@ -1,0 +1,96 @@
+/* ============================================
+   1. Fonte Inter (via Google Fonts)
+   ============================================ */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+
+/* ============================================
+   2. Diretivas do Tailwind (ordem importa!)
+   ============================================ */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================
+   3. Base global do projeto
+   ============================================ */
+@layer base {
+    html {
+        /* Suaviza o texto (deixa mais "premium") */
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        /* Impede zoom automático em inputs no iOS */
+        -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+        /* Fundo e texto padrão do projeto */
+        @apply bg-arena-950 text-arena-100 font-sans;
+        /* Impede scroll horizontal indesejado */
+        overflow-x: hidden;
+        /* Altura mínima pra não "cortar" a tela no mobile */
+        min-height: 100vh;
+        min-height: 100dvh; /* dvh = dynamic viewport height (melhor no mobile) */
+    }
+
+    /* Foco visível pra acessibilidade (teclado) */
+    *:focus-visible {
+        @apply outline-none ring-2 ring-sangue-500 ring-offset-2 ring-offset-arena-950;
+    }
+}
+
+/* ============================================
+   4. Scrollbar personalizada (detalhe premium)
+   ============================================ */
+@layer utilities {
+    /* Scrollbar escura combinando com o tema */
+    ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+
+    ::-webkit-scrollbar-track {
+        background: theme('colors.arena.900');
+    }
+
+    ::-webkit-scrollbar-thumb {
+        background: theme('colors.arena.700');
+        border-radius: 4px;
+    }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: theme('colors.arena.500');
+        }
+}
+
+
+/* ============================================
+   Animações de entrada (Welcome)
+   ============================================ */
+
+@keyframes fadeInUp {
+    from {
+        opacity: 0;
+        transform: translateY(12px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    } 
+}
+
+
+/* ============================================
+   Pulso suave (indicador "ao vivo")
+   ============================================ */
+@keyframes pulseSoft {
+    0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+
+    50% {
+        opacity: 0.6;
+        transform: scale(1.3);
+    }
+}
