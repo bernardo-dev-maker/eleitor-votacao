@@ -5,6 +5,9 @@ import { WelcomePage } from './pages/welcome';
 import { LoginPage } from './pages/Login';
 import { RegisterPage } from './pages/Register';
 import { EventPage } from './pages/Event';
+import { ForgotPasswordPage } from './pages/ForgotPassword';
+import { ResetPasswordPage } from './pages/ResetPassword';
+
 
 // ============================================
 // Registro das rotas
@@ -14,9 +17,10 @@ import { EventPage } from './pages/Event';
 register('/', WelcomePage);
 
 // 🚪 Portas abertas para as próximas telas:
- register('/login', LoginPage);
- register('/register', RegisterPage);
- register('/event', EventPage);
+register('/login', LoginPage);
+register('/register', RegisterPage); register('/event', EventPage);
+register('/esqueci-senha', ForgotPasswordPage);
+register('/reset-senha', ResetPasswordPage);
 
 // ============================================
 // Liga o router

@@ -11,6 +11,9 @@ import type {
     LoginResponse,
     VotoRequest,
     CadastroRequest,
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
+    FinishedEvent,
 } from './type';
 import { session } from './session';
 
@@ -115,6 +118,48 @@ export const api = {
         return request<Evento>('/api/Events/active');
     },
 
+
+    /**
+     * Retorna a lista de eventos encerrados (histórico).
+     * GET /api/Events/finished
+     */
+    async getEventosEncerrados(): Promise<FinishedEvent[]> {
+        return request<FinishedEvent[]>('/api/Events/finished');
+    },
+
+
+    /**
+     * Solicita reset de senha — envia token por email.
+     * POST /api/Auth/forgot-password
+     */
+    async forgotPassword(email: string): Promise<void> {
+        return request<void>('/api/Auth/forgot-password', {
+            method: 'POST',
+            body: JSON.stringify({ email } as ForgotPasswordRequest),
+        });
+    },
+
+    /**
+     * Redefine a senha com o token recebido por email.
+     * POST /api/Auth/reset-password
+     */
+    async resetPassword(
+        email: string,
+        token: string,
+        newPassword: string,
+    ): Promise<void> {
+        return request<void>('/api/Auth/reset-password', {
+            method: 'POST',
+            body: JSON.stringify({
+                email,
+                token,
+                newPassword,
+            } as ResetPasswordRequest),
+        });
+    },
+
+
+
     /**
      * Retorna o placar parcial (lista de gladiadores + votos).
      * GET /api/Votes/PlacarParcial?eventId={uuid}
@@ -135,4 +180,6 @@ export const api = {
             body: JSON.stringify(dados),
         });
     },
+
+
 };

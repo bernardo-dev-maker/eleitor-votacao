@@ -11,7 +11,8 @@ import { navigate } from '../lib/router';
 import { Button } from '../components/Button';
 import { GladiatorCard } from '../components/GladiatorCard';
 import { TokenModal } from '../components/TokenModal';
-import type { Evento, GladiadorComVotos } from '../lib/type';
+import { Modal } from '../components/Modal';
+import type { Evento, GladiadorComVotos, FinishedEvent } from '../lib/type';
 import { showToast } from '../components/Toast';
 import { formatarTempoRestante } from '../lib/tempo';
 
@@ -124,6 +125,7 @@ function renderSemEvento(app: HTMLDivElement): void {
     // -- Monta árvore --
     main.appendChild(topBar);
     main.appendChild(body);
+    adicionarFooterHistorico(main);
     app.appendChild(main);
 
     // -- Evento do botão Sair --
@@ -322,9 +324,12 @@ function renderEvento(
     section.appendChild(titulo);
     section.appendChild(grid);
 
+
     // -- Monta árvore --
     main.appendChild(header);
     main.appendChild(section);
+    adicionarFooterHistorico(main);
+
     app.appendChild(main);
 
     // -- Countdown dinâmico: atualiza a cada 60 segundos --
@@ -345,6 +350,7 @@ function renderEvento(
         }
     }, 60_000);
 
+
     // -- Eventos --
     document.querySelector('#btn-sair')?.addEventListener('click', () => {
         // Limpa o intervalo antes de sair
@@ -355,4 +361,212 @@ function renderEvento(
         session.clear();
         navigate('/login');
     });
+
+
+}
+
+
+// ============================================================
+// HELPER: adiciona o footer com botão de histórico
+// ============================================================
+
+function adicionarFooterHistorico(parent: HTMLElement): void {
+    const footer = document.createElement('footer');
+    footer.className = 'p-6 pt-0 text-center';
+
+    const btnHistorico = document.createElement('button');
+    btnHistorico.type = 'button';
+    btnHistorico.id = 'btn-historico';
+    btnHistorico.className = 'text-xs text-arena-500 hover:text-trofeu-500 transition hidden';
+    btnHistorico.textContent = '📜 Ver eventos anteriores';
+
+    footer.appendChild(btnHistorico);
+    parent.appendChild(footer);
+
+    
+    api.getEventosEncerrados()
+        .then((eventos) => {
+            if (eventos.length > 0) {
+                btnHistorico.classList.remove('hidden');
+                btnHistorico.addEventListener('click', () => {
+                    abrirModalHistorico(eventos);
+                });
+            }
+        })
+        .catch(() => {
+            // Silencioso
+        });
+}
+
+
+
+// ============================================================
+// MODAL: HISTÓRICO DE EVENTOS
+// ============================================================
+function abrirModalHistorico(eventos: FinishedEvent[]): void {
+    // 1. Container do conteúdo (mutável — troca entre lista e evento)
+    const conteudo = document.createElement('div');
+    conteudo.className = 'flex flex-col gap-3';
+
+    // 2. Abre o modal
+    const modal = Modal({
+        title: '📜 Eventos Anteriores',
+        content: conteudo,
+    });
+    document.body.appendChild(modal.element);
+
+    // 3. Função que renderiza a LISTA de eventos
+    function renderLista(): void {
+        conteudo.innerHTML = '';
+        conteudo.className = 'flex flex-col gap-3';
+
+        eventos.forEach((evento) => {
+            conteudo.appendChild(
+                criarCardEvento(evento, () => {
+                    renderEventoEncerrado(evento, conteudo,  renderLista);
+                }),
+            );
+        });
+    }
+
+    // 4. Roda a lista na primeira vez
+    renderLista();
+}
+
+
+// ============================================================
+// MODAL: TELA DO EVENTO ENCERRADO (dentro do modal de histórico)
+// ============================================================
+
+function renderEventoEncerrado(
+    evento: FinishedEvent,
+    conteudo: HTMLDivElement,
+    voltar: () => void,
+): void {
+    // Mostra loading
+    conteudo.className = 'flex flex-col gap-3';
+    conteudo.innerHTML = `
+    <button id="btn-voltar-lista" class="text-xs text-arena-500 hover:text-trofeu-500 mb-3 self-start flex items-center gap-1">
+      ← Voltar pra lista
+    </button>
+    <div class="text-center py-8">
+      <div class="w-8 h-8 border-3 border-arena-700 border-t-sangue-500 rounded-full animate-spin mx-auto"></div>
+      <p class="text-arena-500 mt-3 text-sm">A carregar evento...</p>
+    </div>
+  `;
+
+    document.querySelector('#btn-voltar-lista')?.addEventListener('click', voltar);
+
+    // Busca o placar
+    api.getPlacar(evento.id)
+        .then((gladiadores) => {
+            conteudo.className = 'flex flex-col gap-3';
+            conteudo.innerHTML = '';
+
+            // Botão voltar
+            const btnVoltar = document.createElement('button');
+            btnVoltar.type = 'button';
+            btnVoltar.className = 'text-xs text-arena-500 hover:text-trofeu-500 self-start flex items-center gap-1';
+            btnVoltar.textContent = '← Voltar pra lista';
+            btnVoltar.addEventListener('click', voltar);
+            conteudo.appendChild(btnVoltar);
+
+            // Header do evento
+            const header = document.createElement('div');
+            header.className = 'mb-2';
+            const dataEncerramento = evento.finishedAt
+                ? new Date(evento.finishedAt).toLocaleDateString('pt-BR')
+                : '—';
+            header.innerHTML = `
+        <h3 class="text-base font-bold text-arena-100">${evento.name}</h3>
+        ${evento.description ? `<p class="text-xs text-arena-500 mt-0.5">${evento.description}</p>` : ''}
+        <p class="text-xs text-arena-500 mt-1">Encerrado em ${dataEncerramento}</p>
+      `;
+            conteudo.appendChild(header);
+
+            // Cards dos gladiadores
+            const grid = document.createElement('div');
+            grid.className = 'grid grid-cols-2 gap-3';
+
+            const totalVotosEvento = gladiadores.reduce((s, g) => s + g.totalVotes, 0);
+
+            gladiadores.forEach((g) => {
+                const isWinner = g.id === evento.winnerGladiatorId;
+
+                const cardEl = GladiatorCard({
+                    gladiador: g,
+                    isLeader: isWinner,
+                    totalVotosEvento,
+                    onVotar: () => {
+                        // Nada — evento encerrado
+                    },
+                });
+
+                // Remove o botão "Votar" do card
+                const btnVotar = cardEl.querySelector('button');
+                if (btnVotar) btnVotar.remove();
+
+                grid.appendChild(cardEl);
+            });
+
+            conteudo.appendChild(grid);
+        })
+        .catch(() => {
+            conteudo.className = 'flex flex-col gap-3';
+            conteudo.innerHTML = `
+        <button id="btn-voltar-lista" class="text-xs text-arena-500 hover:text-trofeu-500 mb-3 self-start">
+          ← Voltar pra lista
+        </button>
+        <p class="text-center text-erro-500 text-sm py-8">Erro ao carregar evento.</p>
+      `;
+            document.querySelector('#btn-voltar-lista')?.addEventListener('click', voltar);
+        });
+}
+
+
+// ============================================================
+// CARD: EVENTO ENCERRADO (na lista do modal)
+// ============================================================
+
+function criarCardEvento(evento: FinishedEvent, onClick: () => void): HTMLElement {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'w-full text-left p-4 rounded-xl bg-arena-800 border border-arena-700 hover:border-trofeu-500 hover:bg-arena-700 transiton cursor-ponter';
+    card.addEventListener('click', onClick);
+
+    const data = evento.finishedAt
+        ? new Date(evento.finishedAt).toLocaleDateString('pt-BR')
+        : '—';
+
+    // Bloco do vencedor (se tiver)
+    const vencedorHtml = evento.winnerStageName
+        ? `
+      <div class="flex items-center gap-2 mt-3 pt-3 border-t border-arena-700">
+        <span class="text-lg">🏆</span>
+        <div class="flex flex-col">
+          <span class="text-xs text-arena-500">Vencedor</span>
+          <span class="text-sm font-bold text-trofeu-500">${evento.winnerStageName}</span>
+        </div>
+      </div>
+    `
+        : '';
+
+    card.innerHTML = `
+    <div class="flex justify-between items-start gap-3">
+      <div class="flex flex-col min-w-0">
+        <span class="font-semibold text-arena-100 truncate">${evento.name}</span>
+        ${evento.description ? `<span class="text-xs text-arena-500 mt-0.5 truncate">${evento.description}</span>` : ''}
+      </div>
+      <span class="text-xs text-arena-500 whitespace-nowrap">${data}</span>
+    </div>
+
+    ${vencedorHtml}
+
+    <div class="flex justify-between items-center mt-3 text-xs text-arena-500">
+      <span>👥 ${evento.totalGladiators} ${evento.totalGladiators === 1 ? 'gladiador' : 'gladiadores'}</span>
+      <span>${evento.totalVotes.toLocaleString('pt-BR')} votos</span>
+    </div>
+  `;
+
+    return card;
 }

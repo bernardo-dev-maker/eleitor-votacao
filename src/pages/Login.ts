@@ -66,6 +66,18 @@ export function LoginPage(): void {
         required: true,
     });
 
+
+    // Link "Esqueci minha senha" (alinhado à direita, abaixo do input)
+    const forgotLink = document.createElement('div');
+    forgotLink.className = 'text-center -mt-2';
+    forgotLink.innerHTML = `
+        <a href="#/esqueci-senha" class="text-xs text-sangue-500 hover:text-sangue-400 transition">
+            Esqueci minha senha
+        </a>
+    `;
+
+
+
     // Botão: Entrar
     const btnSubmit = Button({
         label: 'Entrar',
@@ -111,7 +123,7 @@ export function LoginPage(): void {
     <button
       type="button"
       id="link-register"
-      class="text-sangue-500 hover:text-sangue-400 font-medium ml-1"
+      class="text-sangue-500 hover:texta-sangue-400 font-medium ml-1"
     >
       Criar agora
     </button>
@@ -121,7 +133,10 @@ export function LoginPage(): void {
     form.appendChild(emailInput.element);
     form.appendChild(passwordInput.element);
     form.appendChild(btnSubmit);
+    form.appendChild(forgotLink);
     form.appendChild(footer);
+   
+
 
     main.appendChild(topBar);
     main.appendChild(header);

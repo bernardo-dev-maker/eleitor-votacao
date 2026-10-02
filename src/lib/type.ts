@@ -97,3 +97,42 @@ export interface CadastroRequest {
     email: string;
     password: string;
 }
+
+
+
+// ------------------------------------------------------------
+// 9. RECUPERAÇÃO DE SENHA
+// ------------------------------------------------------------
+// Origem: POST /api/Auth/forgot-password
+//         POST /api/Auth/reset-password
+
+export interface ForgotPasswordRequest {
+    email: string;
+}
+
+export interface ResetPasswordRequest {
+    email: string;
+    token: string;
+    newPassword: string;
+}
+
+
+// ------------------------------------------------------------
+// 10. EVENTO ENCERRADO (histórico)
+// ------------------------------------------------------------
+// Origem: GET /api/Events/finished
+
+export interface FinishedEvent {
+    id: string;
+    name: string;
+    description: string | null;
+    status: string;
+    createdAt: string;
+    finishedAt: string | null;
+    winnerGladiatorId: number | null;
+    winnerName: string | null;
+    winnerStageName: string | null;
+    winnerPhotoUrl: string | null;
+    totalVotes: number;
+    totalGladiators: number;
+}
