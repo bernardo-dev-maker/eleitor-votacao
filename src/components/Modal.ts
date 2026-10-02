@@ -108,7 +108,7 @@ export function Modal(options: ModalOptions): ModalInstance {
         if (closed) return;
         closed = true;
         overlay.remove();
-        document.removeEventListener('kedydown', handleEsc);
+        document.removeEventListener('keydown', handleEsc);
         onClose?.();
     }
 

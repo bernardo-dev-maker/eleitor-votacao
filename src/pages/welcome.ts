@@ -22,7 +22,7 @@ export function WelcomePage(): void {
     // 3. Cria a estrutura da página (main + título + subtítulo + área dos botões)
     const main = document.createElement('main');
     main.className =
-        'min-h-screen min-h-dvh flex flex-col items-center justify-center p-6 '
+        'min-h-screen min-h-dvh flex flex-col p-6 '
 
         +
 
@@ -86,9 +86,35 @@ export function WelcomePage(): void {
     actions.appendChild(btnLogin);
     actions.appendChild(btnRegister);
 
-    // 5. Coloca tudo dentro do main
-    main.appendChild(header);
-    main.appendChild(actions);
+    // 5.0 Coloca tudo dentro do main
+    // 5.1 Wrapper centralizador (ocupa o espaço disponível)
+    const content = document.createElement('div');
+    content.className =
+        'flex-1 flex flex-col items-center justify-center';
+    content.appendChild(header);
+    content.appendChild(actions);
+
+    // 5.2 Monta árvore: content + footer dentro do main
+    main.appendChild(content);
+
+    // -- Footer: redes sociais --
+    const footer = document.createElement('footer');
+    footer.className = 'text-center text-xs pt-6';
+    footer.innerHTML = `
+      <div class="flex flex-wrap justify-center gap-x-4 gap-y-2 mb-3">
+        <a href="#" class="text-arena-100 hover:text-trofeu-500 transition font-medium">Facebook</a>
+        <a href="#" class="text-arena-100 hover:text-trofeu-500 transition font-medium">Instagram</a>
+        <a href="#" class="text-arena-100 hover:text-trofeu-500 transition font-medium">YouTube</a>
+        <a href="#" class="text-arena-100 hover:text-trofeu-500 transition font-medium">WhatsApp</a>
+        <a href="#" class="text-arena-100 hover:text-trofeu-500 transition font-medium">TikTok</a>
+      </div>
+      <p class="text-[10px] text-arena-500">
+        © 2027 Reis do Rompimento Primeira Liga
+      </p>
+    `;
+
+    main.appendChild(footer);
+
 
     // 6. Injeta o main dentro do #app
     app.appendChild(main);
