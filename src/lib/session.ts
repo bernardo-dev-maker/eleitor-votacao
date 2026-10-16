@@ -62,6 +62,19 @@ export const session = {
         sessionStorage.setItem(KEY_USER, JSON.stringify(user));
     },
 
+
+    /**
+    * Atualiza apenas o nome do usuário logado (sem alterar o token).
+    * Usado quando o próprio usuário edita o próprio nome.
+    */
+    updateName(newName: string): void {
+        const user = session.getUser();
+        if (!user) return;
+
+        user.name = newName;
+        sessionStorage.setItem(KEY_USER, JSON.stringify(user));
+    },
+
     /**
      * Retorna o token JWT do usuário logado (ou null).
      */

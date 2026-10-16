@@ -7,7 +7,7 @@ import { RegisterPage } from './pages/Register';
 import { EventPage } from './pages/Event';
 import { ForgotPasswordPage } from './pages/ForgotPassword';
 import { ResetPasswordPage } from './pages/ResetPassword';
-
+import { PerfilPage } from './pages/PerfilPage';
 
 // ============================================
 // Registro das rotas
@@ -21,6 +21,8 @@ register('/login', LoginPage);
 register('/register', RegisterPage); register('/event', EventPage);
 register('/esqueci-senha', ForgotPasswordPage);
 register('/reset-senha', ResetPasswordPage);
+register('/perfil', PerfilPage);
+
 
 // ============================================
 // Liga o router

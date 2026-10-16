@@ -8,6 +8,8 @@
 import { Input } from '../components/Input';
 import { Button } from '../components/Button';
 import { navigate } from '../lib/router';
+import { api, ApiError } from '../lib/api';
+
 
 interface ErrosCadastro {
     name?: string;
@@ -32,7 +34,7 @@ function validarCadastro(dados: {
     }
 
     if (!dados.email.trim()) {
-        erros.email = 'Informme o seu email';
+        erros.email = 'Informe o seu email';
 
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dados.email)) {
         erros.email = 'Email inválido';
@@ -41,8 +43,8 @@ function validarCadastro(dados: {
     if (!dados.password) {
         erros.password = 'Informe uma password';
 
-    } else if (dados.password.length < 6) {
-        erros.password = 'Mínimo de caracteres';
+    } else if (dados.password.length < 8) {
+        erros.password = 'Mínimo de 8 caracteres';
     }
 
     if (!dados.confirm) {
@@ -113,7 +115,7 @@ export function RegisterPage(): void {
     const passwordInput = Input({
         label: 'Password',
         type: 'password',
-        placeholder: '••••••••',
+        placeholder: 'Mínimo 8 caracteres',
         required: true,
     });
 
@@ -121,7 +123,7 @@ export function RegisterPage(): void {
     const confirmInput = Input({
         label: 'Confirmar password',
         type: 'password',
-        placeholder: '••••••••',
+        placeholder: 'Mínimo 8 caracteres',
         required: true,
     });
 
@@ -129,7 +131,7 @@ export function RegisterPage(): void {
     const btnSubmit = Button({
         label: 'Criar conta',
         variant: 'primary',
-        onClick: () => {
+        onClick: async () => {
             // 🚪 Porta aberta: validações e chamada à API virão no próximo bloco
 
             // 1. Limpa erros anteriores
@@ -175,11 +177,32 @@ export function RegisterPage(): void {
                 return; // para aqui, não continua
             }
 
-            // 5. Tudo certo — porta aberta pra API futura
-            console.log('✅ Cadastro válido:', dados);
-            // TODO: chamar API POST /api/User com { name, email, password, role: 'Eleitor' }
+            // 5. Envia pro backend
+            try {
+                await api.cadastrar({
+                    name: dados.name.trim(),
+                    email: dados.email.trim(),
+                    password: dados.password,
+                });
+
+                // Sucesso — volta pro login
+                navigate('/login');
+            } catch (err) {
+                const msg = err instanceof ApiError
+                    ? err.message
+                    : 'Erro ao criar conta. Tente novamente.';
+
+                // Se o backend reclamar de senha, mostra no campo certo
+                if (msg.toLowerCase().includes('senha')) {
+                    passwordInput.setError(msg);
+                } else {
+                    // Qualquer outro erro (email duplicado, etc) cai no email
+                    emailInput.setError(msg);
+                }
+            }
         },
     });
+
 
     // -- Rodapé: link "Já tem conta?" --
     const footer = document.createElement('p');

@@ -158,7 +158,16 @@ export const api = {
         });
     },
 
-
+    /**
+    * Atualiza o nome do próprio usuário logado.
+    * PUT /api/User/{id}/name
+    */
+    async atualizarNomeUsuario(id: string, name: string): Promise<void> {
+        return request<void>(`/api/User/${id}/name`, {
+            method: 'PUT',
+            body: JSON.stringify({ name }),
+        });
+    },
 
     /**
      * Retorna o placar parcial (lista de gladiadores + votos).

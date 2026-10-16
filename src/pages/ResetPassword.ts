@@ -109,8 +109,8 @@ export function ResetPasswordPage(): void {
                 passwordInput.setError('Informe a nova senha');
                 return;
             }
-            if (newPassword.length < 6) {
-                passwordInput.setError('Mínimo de 6 caracteres');
+            if (newPassword.length < 8) {
+                passwordInput.setError('Mínimo de 8 caracteres');
                 return;
             }
             if (newPassword !== confirm) {

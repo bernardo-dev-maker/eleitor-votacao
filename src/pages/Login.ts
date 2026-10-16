@@ -104,12 +104,23 @@ export function LoginPage(): void {
             try {
                 const resposta = await api.login(email, password);
                 session.setAuth(resposta);
+
+                // Só eleitores podem entrar nesta tela
+                const user = session.getUser();
+                if (!user || user.role !== 'Eleitor') {
+                    session.clear();
+                    passwordInput.setError('Esta tela é apenas para eleitores.');
+                    return;
+                }
+
                 navigate('/event');
             } catch (err) {
-                const msg =
-                    err instanceof ApiError && err.status === 401
-                        ? 'Email ou password incorretos'
-                        : 'Erro ao entrar. Tente novamente.';
+                // Mostra a mensagem exata que o backend enviou
+                // (cobre 401 senha errada, 403 bloqueado, 429 rate limit, etc.)
+                const msg = err instanceof ApiError
+                    ? err.message
+                    : 'Erro ao entrar. Tente novamente.';
+
                 passwordInput.setError(msg);
             }
         },

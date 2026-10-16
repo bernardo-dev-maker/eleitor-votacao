@@ -15,41 +15,131 @@ import { Modal } from '../components/Modal';
 import type { Evento, GladiadorComVotos, FinishedEvent } from '../lib/type';
 import { showToast } from '../components/Toast';
 import { formatarTempoRestante } from '../lib/tempo';
+import { signalr } from '../lib/signalr';
+
 
 // Guarda o ID do intervalo que atualiza o countdown, pra
 // poder limpá-lo quando a tela mudar (evita vazamento de memória).
 let intervaloCountdown: number | null = null;
+let cancelarListenerSignalr: (() => void) | null = null;
+
+// ------------------------------------------------------------
+// PERSISTÊNCIA: guarda o último evento conhecido em localStorage
+// Mesma estratégia usada na Urna — permite mostrar o vencedor
+// quando o evento encerra e o /active retorna 404.
+// ------------------------------------------------------------
+
+const KEY_LAST_EVENT = 'eleitor:last_event';
+const KEY_CELEBRATION = 'eleitor:celebration';
+const MAX_IDADE_EVENTO_LOCAL_MS = 12 * 60 * 60 * 1000; // 12h
+const DURACAO_CELEBRACAO_MS = 7 * 24 * 60 * 60 * 1000;
+
+function guardarUltimoEvento(eventoId: string): void {
+    localStorage.setItem(
+        KEY_LAST_EVENT,
+        JSON.stringify({ id: eventoId, ts: Date.now() }),
+    );
+}
+
+function obterUltimoEventoValido(): string | null {
+    const raw = localStorage.getItem(KEY_LAST_EVENT);
+    if (!raw) return null;
+    try {
+        const dados = JSON.parse(raw);
+        if (!dados.id || !dados.ts) return null;
+        const idade = Date.now() - dados.ts;
+        if (idade > MAX_IDADE_EVENTO_LOCAL_MS) {
+            localStorage.removeItem(KEY_LAST_EVENT);
+            return null;
+        }
+        return dados.id;
+    } catch {
+        localStorage.removeItem(KEY_LAST_EVENT);
+        return null;
+    }
+}
+
+function limparUltimoEvento(): void {
+    localStorage.removeItem(KEY_LAST_EVENT);
+}
+
+function guardarCelebracao(eventoId: string): void {
+    localStorage.setItem(
+        KEY_CELEBRATION,
+        JSON.stringify({ eventoId, ts: Date.now() }),
+    );
+}
+
+function obterCelebracao(): { eventId: string; ts: number } | null {
+    const raw = localStorage.getItem(KEY_CELEBRATION);
+    if (!raw) return null;
+    try {
+        const dados = JSON.parse(raw);
+        if (!dados.eventId || !dados.ts) return null;
+        const idade = Date.now() - dados.ts;
+        if (idade > DURACAO_CELEBRACAO_MS) {
+            localStorage.removeItem(KEY_CELEBRATION);
+            return null;
+        }
+        return dados;
+    } catch {
+        localStorage.removeItem(KEY_CELEBRATION);
+        return null;
+    }
+}
+
+function limparCelebracao(): void {
+    localStorage.removeItem(KEY_CELEBRATION);
+}
+
 
 export async function EventPage(): Promise<void> {
-    // 1. Container principal
     const app = document.querySelector<HTMLDivElement>('#app');
     if (!app) throw new Error('Elemento #app não foi encontrado');
     app.innerHTML = '';
 
-    // 2. Se não tá logado, manda pro login
     if (!session.isLoggedIn()) {
         navigate('/login');
         return;
     }
 
-    // 3. Estado de carregamento
+    const user = session.getUser();
+    if (!user || user.role !== 'Eleitor') {
+        session.clear();
+        navigate('/login');
+        return;
+    }
+
     renderLoading(app);
 
-    // 4. Busca dados da API
     try {
         const evento = await api.getEventoAtivo();
         const gladiadores = await api.getPlacar(evento.id);
 
+        limparCelebracao();
+        guardarUltimoEvento(evento.id);
+
         renderEvento(app, evento, gladiadores);
     } catch (err) {
-        // 404 = não tem evento ativo → estado especial (não é erro)
         if (err instanceof ApiError && err.status === 404) {
+            const celeb = obterCelebracao();
+            if (celeb) {
+                const ok = await renderVencedorDoEvento(app, celeb.eventId);
+                if (ok) return;
+            }
+
+            const ultimoId = obterUltimoEventoValido();
+            if (ultimoId) {
+                const ok = await renderVencedorDoEvento(app, ultimoId);
+                if (ok) return;
+            }
+
             renderSemEvento(app);
             return;
         }
-        // Qualquer outro erro (401, 500, rede) → tela de erro
         renderErro(app, err);
     }
+
 }
 
 // ============================================================
@@ -65,23 +155,13 @@ function renderLoading(app: HTMLDivElement): void {
   `;
 }
 
-
-// ============================================================
-// ESTADO: SEM EVENTO ATIVO
-// ------------------------------------------------------------
-// Renderiza uma tela amigável quando não há batalha acontecendo.
-// Diferente de erro — é um estado esperado da plataforma.
-// ============================================================
-
 function renderSemEvento(app: HTMLDivElement): void {
     app.innerHTML = '';
 
-    // Container principal
     const main = document.createElement('main');
     main.className =
         'min-h-screen min-h-dvh flex flex-col p-6 max-w-md mx-auto w-full';
 
-    // -- Topo: botão Sair discreto (canto superior direito) --
     const topBar = document.createElement('div');
     topBar.className = 'flex justify-end';
     topBar.innerHTML = `
@@ -93,7 +173,6 @@ function renderSemEvento(app: HTMLDivElement): void {
         </button>
     `;
 
-    // -- Corpo central: ícone + mensagens + botão --
     const body = document.createElement('div');
     body.className =
         'flex-1 flex flex-col items-center justify-center text-center opacity-0 animate-[fadeInUp_0.5s_ease-out_forwards]';
@@ -109,7 +188,6 @@ function renderSemEvento(app: HTMLDivElement): void {
         </p>
     `;
 
-    // -- Botão Atualizar (principal) --
     const btnAtualizar = Button({
         label: 'Atualizar',
         variant: 'primary',
@@ -122,20 +200,16 @@ function renderSemEvento(app: HTMLDivElement): void {
 
     body.appendChild(btnAtualizar);
 
-    // -- Monta árvore --
     main.appendChild(topBar);
     main.appendChild(body);
     adicionarFooterHistorico(main);
     app.appendChild(main);
 
-    // -- Evento do botão Sair --
     document.querySelector('#btn-sair')?.addEventListener('click', () => {
         session.clear();
         navigate('/login');
     });
 }
-
-
 
 function renderErro(app: HTMLDivElement, err: unknown): void {
     let mensagem = 'Não foi possível carregar o evento.';
@@ -176,13 +250,11 @@ function renderEvento(
     evento: Evento,
     gladiadores: GladiadorComVotos[],
 ): void {
-    // Descobre quem é o líder (maior totalVotes)
     const maiorVotos =
         gladiadores.length > 0
             ? Math.max(...gladiadores.map((g) => g.totalVotes))
             : 0;
 
-    // Soma todos os votos dos gladiadores (total do evento)
     const totalVotos = gladiadores.reduce(
         (soma, g) => soma + g.totalVotes,
         0,
@@ -204,18 +276,21 @@ function renderEvento(
         'bg-[radial-gradient(circle_at_50%_35%,rgba(225,29,72,0.12),transparent_65%]',
     ].join(' ');
 
-    // -- Cabeçalho --
     const header = document.createElement('header');
     header.className = 'p-6 flex flex-col gap-4';
 
-    // Calcula o tempo restante UMA VEZ, no momento em que a tela é montada
     const tempoRestante = formatarTempoRestante(evento.finishedAt);
 
     header.innerHTML = `
     <div class="flex justify-between items-center">
-      <span class="text-xs text-arena-500">
-        Olá, <strong class="text-arena-100">${user?.name ?? 'eleitor'}</strong>
-      </span>
+      <button
+        id="btn-perfil"
+        type="button"
+        class="text-xs text-arena-500 hover:text-trofeu-500 transition cursor-pointer group"
+        title="Ver meu perfil"
+      >
+        Olá, <strong class="text-arena-100 group-hover:text-trofeu-500 group-hover:underline">${user?.name ?? 'eleitor'}</strong>
+      </button>
       <button
         id="btn-sair"
         class="text-xs text-arena-500 hover:text-sangue-500 transition"
@@ -245,7 +320,6 @@ function renderEvento(
     </div>
   `;
 
-    // -- Grid de gladiadores --
     const section = document.createElement('section');
     section.className = 'p-6 flex-1';
 
@@ -266,17 +340,14 @@ function renderEvento(
                 isLeader: g.totalVotes === maiorVotos && maiorVotos > 0,
                 totalVotosEvento: totalVotos,
                 onVotar: (gladiador) => {
-                    // 🚪 Porta aberta: aqui vai abrir o popup de voto
                     const modal = TokenModal({
                         gladiador,
                         onConfirmar: async (token) => {
-                            // 1. Pega o UUID do eleitor (decodificado do token no login)
                             const user = session.getUser();
                             if (!user) {
                                 throw new Error('Sessão expirada. Entre novamente.');
                             }
 
-                            // 2. Chama a API pra registrar o voto
                             try {
                                 await api.votar({
                                     publicToken: token,
@@ -286,7 +357,6 @@ function renderEvento(
                                     urnId: null,
                                 });
                             } catch (err) {
-                                // Repassa o erro com mensagem legível (o TokenModal vai exibir)
                                 if (err instanceof ApiError) {
                                     throw new Error(err.message);
                                 }
@@ -294,27 +364,24 @@ function renderEvento(
 
                             }
 
-                            // 3. Sucesso: mostra toast
                             showToast({
                                 message: 'Voto registrado com sucesso!',
                                 type: 'success',
                             });
 
-                            // 4. Recarrega o placar e redesenha a tela
                             try {
                                 const gladiadoresAtualizados = await api.getPlacar(evento.id);
                                 renderEvento(app, evento, gladiadoresAtualizados);
                             } catch {
-                                // Se falhar o reload, não é crítico — o voto já foi registrado
                                 console.warn('Falha ao carregar placar após voto');
                             }
 
 
                         },
-                        
+
                     });
                     modal.open();
-    
+
                 },
             });
             grid.appendChild(card);
@@ -325,15 +392,12 @@ function renderEvento(
     section.appendChild(grid);
 
 
-    // -- Monta árvore --
     main.appendChild(header);
     main.appendChild(section);
     adicionarFooterHistorico(main);
 
     app.appendChild(main);
 
-    // -- Countdown dinâmico: atualiza a cada 60 segundos --
-    // Limpa intervalo anterior (se existir) pra evitar duplicação
     if (intervaloCountdown) clearInterval(intervaloCountdown);
 
     intervaloCountdown = window.setInterval(() => {
@@ -343,24 +407,71 @@ function renderEvento(
         const novoTempo = formatarTempoRestante(evento.finishedAt);
         el.textContent = novoTempo;
 
-        // Se o tempo esgotou, para o intervalo (economia)
         if (novoTempo === 'Tempo esgostado') {
             if (intervaloCountdown) clearInterval(intervaloCountdown);
             intervaloCountdown = null;
         }
     }, 60_000);
 
+    // ── SignalR: recebe atualizações em tempo real do placar ──
+    (async () => {
+        try {
+            await signalr.conectar();
+            await signalr.entrarNoEvento(evento.id);
 
-    // -- Eventos --
-    document.querySelector('#btn-sair')?.addEventListener('click', () => {
-        // Limpa o intervalo antes de sair
+            // Cancela listener antigo (se houver) antes de registar novo
+            if (cancelarListenerSignalr) {
+                cancelarListenerSignalr();
+                cancelarListenerSignalr = null;
+            }
+
+            cancelarListenerSignalr = signalr.onPlacarAtualizado(async () => {
+                try {
+                    const novos = await api.getPlacar(evento.id);
+                    renderEvento(app, evento, novos);
+                } catch {
+                    // Silencioso — próximo broadcast tenta novamente
+                }
+            });
+        } catch {
+            // Se SignalR falhar, o sistema continua a funcionar
+            // (só não atualiza em tempo real)
+        }
+    })();
+
+    document.querySelector('#btn-sair')?.addEventListener('click', async () => {
         if (intervaloCountdown) {
             clearInterval(intervaloCountdown);
             intervaloCountdown = null;
         }
+        if (cancelarListenerSignalr) {
+            cancelarListenerSignalr();
+            cancelarListenerSignalr = null;
+        }
+        try {
+            await signalr.sairDoEvento(evento.id);
+            await signalr.desconectar();
+        } catch { /* silencioso */ }
         session.clear();
         navigate('/login');
     });
+
+    document.querySelector('#btn-perfil')?.addEventListener('click', async () => {
+        if (intervaloCountdown) {
+            clearInterval(intervaloCountdown);
+            intervaloCountdown = null;
+        }
+        if (cancelarListenerSignalr) {
+            cancelarListenerSignalr();
+            cancelarListenerSignalr = null;
+        }
+        try {
+            await signalr.sairDoEvento(evento.id);
+            await signalr.desconectar();
+        } catch { /* silencioso */ }
+        navigate('/perfil');
+    });
+    
 
 
 }
@@ -383,7 +494,7 @@ function adicionarFooterHistorico(parent: HTMLElement): void {
     footer.appendChild(btnHistorico);
     parent.appendChild(footer);
 
-    
+
     api.getEventosEncerrados()
         .then((eventos) => {
             if (eventos.length > 0) {
@@ -404,18 +515,15 @@ function adicionarFooterHistorico(parent: HTMLElement): void {
 // MODAL: HISTÓRICO DE EVENTOS
 // ============================================================
 function abrirModalHistorico(eventos: FinishedEvent[]): void {
-    // 1. Container do conteúdo (mutável — troca entre lista e evento)
     const conteudo = document.createElement('div');
     conteudo.className = 'flex flex-col gap-3';
 
-    // 2. Abre o modal
     const modal = Modal({
         title: '📜 Eventos Anteriores',
         content: conteudo,
     });
     document.body.appendChild(modal.element);
 
-    // 3. Função que renderiza a LISTA de eventos
     function renderLista(): void {
         conteudo.innerHTML = '';
         conteudo.className = 'flex flex-col gap-3';
@@ -423,13 +531,12 @@ function abrirModalHistorico(eventos: FinishedEvent[]): void {
         eventos.forEach((evento) => {
             conteudo.appendChild(
                 criarCardEvento(evento, () => {
-                    renderEventoEncerrado(evento, conteudo,  renderLista);
+                    renderEventoEncerrado(evento, conteudo, renderLista);
                 }),
             );
         });
     }
 
-    // 4. Roda a lista na primeira vez
     renderLista();
 }
 
@@ -443,35 +550,31 @@ function renderEventoEncerrado(
     conteudo: HTMLDivElement,
     voltar: () => void,
 ): void {
-    // Mostra loading
     conteudo.className = 'flex flex-col gap-3';
     conteudo.innerHTML = `
-    <button id="btn-voltar-lista" class="text-xs text-arena-500 hover:text-trofeu-500 mb-3 self-start flex items-center gap-1">
+    <button id="btn-voltar-lista" class="text-xs text-arena-100/70 hover:text-trofeu-500 mb-3 self-start flex items-center gap-1">
       ← Voltar pra lista
     </button>
     <div class="text-center py-8">
       <div class="w-8 h-8 border-3 border-arena-700 border-t-sangue-500 rounded-full animate-spin mx-auto"></div>
-      <p class="text-arena-500 mt-3 text-sm">A carregar evento...</p>
+      <p class="text-arena-100/70 mt-3 text-sm">A carregar evento...</p>
     </div>
   `;
 
     document.querySelector('#btn-voltar-lista')?.addEventListener('click', voltar);
 
-    // Busca o placar
     api.getPlacar(evento.id)
         .then((gladiadores) => {
             conteudo.className = 'flex flex-col gap-3';
             conteudo.innerHTML = '';
 
-            // Botão voltar
             const btnVoltar = document.createElement('button');
             btnVoltar.type = 'button';
-            btnVoltar.className = 'text-xs text-arena-500 hover:text-trofeu-500 self-start flex items-center gap-1';
+            btnVoltar.className = 'text-xs text-arena-100/70 hover:text-trofeu-500 self-start flex items-center gap-1';
             btnVoltar.textContent = '← Voltar pra lista';
             btnVoltar.addEventListener('click', voltar);
             conteudo.appendChild(btnVoltar);
 
-            // Header do evento
             const header = document.createElement('div');
             header.className = 'mb-2';
             const dataEncerramento = evento.finishedAt
@@ -479,12 +582,11 @@ function renderEventoEncerrado(
                 : '—';
             header.innerHTML = `
         <h3 class="text-base font-bold text-arena-100">${evento.name}</h3>
-        ${evento.description ? `<p class="text-xs text-arena-500 mt-0.5">${evento.description}</p>` : ''}
-        <p class="text-xs text-arena-500 mt-1">Encerrado em ${dataEncerramento}</p>
+        ${evento.description ? `<p class="text-xs text-arena-100/70 mt-0.5">${evento.description}</p>` : ''}
+        <p class="text-xs text-arena-100/70 mt-1">Encerrado em ${dataEncerramento}</p>
       `;
             conteudo.appendChild(header);
 
-            // Cards dos gladiadores
             const grid = document.createElement('div');
             grid.className = 'grid grid-cols-2 gap-3';
 
@@ -502,7 +604,6 @@ function renderEventoEncerrado(
                     },
                 });
 
-                // Remove o botão "Votar" do card
                 const btnVotar = cardEl.querySelector('button');
                 if (btnVotar) btnVotar.remove();
 
@@ -514,7 +615,7 @@ function renderEventoEncerrado(
         .catch(() => {
             conteudo.className = 'flex flex-col gap-3';
             conteudo.innerHTML = `
-        <button id="btn-voltar-lista" class="text-xs text-arena-500 hover:text-trofeu-500 mb-3 self-start">
+        <button id="btn-voltar-lista" class="text-xs text-arena-100/70 hover:text-trofeu-500 mb-3 self-start">
           ← Voltar pra lista
         </button>
         <p class="text-center text-erro-500 text-sm py-8">Erro ao carregar evento.</p>
@@ -526,12 +627,15 @@ function renderEventoEncerrado(
 
 // ============================================================
 // CARD: EVENTO ENCERRADO (na lista do modal)
+// ------------------------------------------------------------
+// Contraste melhorado: textos em branco translúcido para
+// leitura confortável sobre o fundo escuro.
 // ============================================================
 
 function criarCardEvento(evento: FinishedEvent, onClick: () => void): HTMLElement {
     const card = document.createElement('button');
     card.type = 'button';
-    card.className = 'w-full text-left p-4 rounded-xl bg-arena-800 border border-arena-700 hover:border-trofeu-500 hover:bg-arena-700 transiton cursor-ponter';
+    card.className = 'w-full text-left p-4 rounded-xl bg-arena-800 border border-arena-700 hover:border-trofeu-500 hover:bg-arena-700 transition cursor-pointer';
     card.addEventListener('click', onClick);
 
     const data = evento.finishedAt
@@ -544,7 +648,7 @@ function criarCardEvento(evento: FinishedEvent, onClick: () => void): HTMLElemen
       <div class="flex items-center gap-2 mt-3 pt-3 border-t border-arena-700">
         <span class="text-lg">🏆</span>
         <div class="flex flex-col">
-          <span class="text-xs text-arena-500">Vencedor</span>
+          <span class="text-xs text-arena-100/70">Vencedor</span>
           <span class="text-sm font-bold text-trofeu-500">${evento.winnerStageName}</span>
         </div>
       </div>
@@ -555,18 +659,190 @@ function criarCardEvento(evento: FinishedEvent, onClick: () => void): HTMLElemen
     <div class="flex justify-between items-start gap-3">
       <div class="flex flex-col min-w-0">
         <span class="font-semibold text-arena-100 truncate">${evento.name}</span>
-        ${evento.description ? `<span class="text-xs text-arena-500 mt-0.5 truncate">${evento.description}</span>` : ''}
+        ${evento.description ? `<span class="text-xs text-arena-100/70 mt-0.5 truncate">${evento.description}</span>` : ''}
       </div>
-      <span class="text-xs text-arena-500 whitespace-nowrap">${data}</span>
+      <span class="text-xs text-arena-100/70 whitespace-nowrap">${data}</span>
     </div>
 
     ${vencedorHtml}
 
-    <div class="flex justify-between items-center mt-3 text-xs text-arena-500">
+    <div class="flex justify-between items-center mt-3 text-xs text-arena-100/80 font-medium">
       <span>👥 ${evento.totalGladiators} ${evento.totalGladiators === 1 ? 'gladiador' : 'gladiadores'}</span>
-      <span>${evento.totalVotes.toLocaleString('pt-BR')} votos</span>
+      <span><strong class="text-trofeu-500 font-bold">${evento.totalVotes.toLocaleString('pt-BR')}</strong> votos</span>
     </div>
   `;
 
     return card;
+}
+
+
+
+// ============================================================
+// VENCEDOR — quando o evento encerra
+// ============================================================
+
+async function renderVencedorDoEvento(
+    app: HTMLDivElement,
+    eventoId: string,
+): Promise<boolean> {
+    try {
+        const encerrados = await api.getEventosEncerrados();
+        const evento = encerrados.find((e) => e.id === eventoId);
+
+        if (!evento) {
+            limparCelebracao();
+            limparUltimoEvento();
+            return false;
+        }
+
+        const gladiadores = await api.getPlacar(evento.id);
+
+        guardarCelebracao(eventoId);
+
+        renderVencedor(app, evento, gladiadores);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function renderVencedor(
+    app: HTMLDivElement,
+    evento: FinishedEvent,
+    gladiadores: GladiadorComVotos[],
+): void {
+    const user = session.getUser();
+    const totalVotos = gladiadores.reduce((s, g) => s + g.totalVotes, 0);
+    const vencedor = gladiadores.find((g) => g.id === evento.winnerGladiatorId);
+
+    app.innerHTML = '';
+
+    const main = document.createElement('main');
+    main.className = [
+        'min-h-screen',
+        'min-h-dvh',
+        'flex',
+        'flex-col',
+        'max-w-3xl',
+        'mx-auto',
+        'w-full',
+        'bg-[radial-gradient(circle_at_50%_40%,rgba(245,158,11,0.18),transparent_70%)]',
+    ].join(' ');
+
+    const topBar = document.createElement('div');
+    topBar.className = 'p-6 flex justify-between items-center';
+    topBar.innerHTML = `
+        <button
+            id="btn-perfil"
+            type="button"
+            class="text-xs text-arena-500 hover:text-trofeu-500 transition cursor-pointer group"
+            title="Ver meu perfil"
+        >
+            Olá, <strong class="text-arena-100 group-hover:text-trofeu-500 group-hover:underline">${user?.name ?? 'eleitor'}</strong>
+        </button>
+        <button
+            id="btn-sair"
+            class="text-xs text-arena-500 hover:text-sangue-500 transition"
+        >
+            Sair
+        </button>
+    `;
+    main.appendChild(topBar);
+
+    const body = document.createElement('div');
+    body.className = 'flex-1 flex flex-col items-center justify-center text-center px-6';
+
+    if (!vencedor) {
+        body.innerHTML = `
+            <div class="text-8xl mb-6">🏆</div>
+            <h1 class="text-3xl font-black text-trofeu-500 mb-3">Batalha encerrada</h1>
+            <p class="text-lg text-arena-500">${evento.name}</p>
+        `;
+        main.appendChild(body);
+        adicionarFooterHistorico(main);
+        app.appendChild(main);
+
+        document.querySelector('#btn-sair')?.addEventListener('click', async () => {
+            if (cancelarListenerSignalr) {
+                cancelarListenerSignalr();
+                cancelarListenerSignalr = null;
+            }
+            try {
+                await signalr.desconectar();
+            } catch { /* silencioso */ }
+            session.clear();
+            navigate('/login');
+        });
+
+        document.querySelector('#btn-perfil')?.addEventListener('click', async () => {
+            if (cancelarListenerSignalr) {
+                cancelarListenerSignalr();
+                cancelarListenerSignalr = null;
+            }
+            try {
+                await signalr.desconectar();
+            } catch { /* silencioso */ }
+            navigate('/perfil');
+        });
+        return;
+    }
+
+    const iniciais = vencedor.stageName.charAt(0).toUpperCase();
+    const pct = totalVotos > 0
+        ? Math.round((vencedor.totalVotes / totalVotos) * 100)
+        : 0;
+
+    body.innerHTML = `
+        <div class="text-7xl md:text-8xl mb-6">🏆</div>
+
+        <p class="text-xs text-trofeu-500 uppercase tracking-widest mb-4 font-bold">
+            Vencedor · ${evento.name}
+        </p>
+
+        <div class="w-32 h-32 md:w-40 md:h-40 rounded-full overflow-hidden flex items-center justify-center bg-arena-800 ring-4 ring-trofeu-500 mb-6">
+            ${vencedor.photoUrl
+            ? `<img src="${vencedor.photoUrl}" alt="${vencedor.stageName}" class="w-full h-full object-cover" />`
+            : `<span class="text-6xl font-black text-arena-500">${iniciais}</span>`
+        }
+        </div>
+
+        <h1 class="text-4xl md:text-5xl font-black text-trofeu-500 mb-2">
+            ${vencedor.stageName}
+        </h1>
+        <p class="text-base text-arena-500 mb-8">${vencedor.name}</p>
+
+        <p class="text-3xl md:text-4xl font-black text-arena-100 mb-2">
+            ${vencedor.totalVotes.toLocaleString('pt-BR')} votos
+        </p>
+        <p class="text-sm text-arena-500">
+            ${pct}% dos ${totalVotos.toLocaleString('pt-BR')} votos totais
+        </p>
+    `;
+
+    main.appendChild(body);
+    adicionarFooterHistorico(main);
+    app.appendChild(main);
+
+    document.querySelector('#btn-sair')?.addEventListener('click', async () => {
+        if (cancelarListenerSignalr) {
+            cancelarListenerSignalr();
+            cancelarListenerSignalr = null;
+        }
+        try {
+            await signalr.desconectar();
+        } catch { /* silencioso */ }
+        session.clear();
+        navigate('/login');
+    });
+
+    document.querySelector('#btn-perfil')?.addEventListener('click', async () => {
+        if (cancelarListenerSignalr) {
+            cancelarListenerSignalr();
+            cancelarListenerSignalr = null;
+        }
+        try {
+            await signalr.desconectar();
+        } catch { /* silencioso */ }
+        navigate('/perfil');
+    });
 }
