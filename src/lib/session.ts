@@ -6,7 +6,7 @@
 // pra dispositivos compartilhados.
 // ============================================================
 
-import type { LoginResponse, TokenPayload, UserRole } from './type';
+import type { LoginResponse, UserRole } from './type';
 import { decodeToken } from './jwt';
 
 // ------------------------------------------------------------

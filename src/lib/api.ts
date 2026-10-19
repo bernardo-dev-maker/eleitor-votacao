@@ -23,7 +23,7 @@ import { session } from './session';
 // Aponta pro backend .NET. Se um dia mudar (produção), é só
 // trocar aqui.
 
-const API_URL = 'https://localhost:44381';
+const API_URL = 'https://votacao-api-production.up.railway.app';
 
 // ------------------------------------------------------------
 // TIPO DE ERRO DA API
