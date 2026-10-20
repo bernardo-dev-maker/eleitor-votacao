@@ -16,7 +16,7 @@
 import * as signalR from '@microsoft/signalr';
 import { session } from './session';
 
-const HUB_URL = 'https://localhost:44381/hubs/placar';
+const HUB_URL = 'https://votacao-api-production.up.railway.app/hubs/placar';
 
 let connection: signalR.HubConnection | null = null;
 
