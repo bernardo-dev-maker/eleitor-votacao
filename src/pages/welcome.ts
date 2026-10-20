@@ -99,7 +99,7 @@ export function WelcomePage(): void {
 
     // -- Footer: redes sociais --
     const footer = document.createElement('footer');
-    footer.className = 'text-center text-xs pt-6 mt-auto pb-6';
+    footer.className = 'text-center text-xs pt-8 mt-auto pb-8';
     footer.innerHTML = `
       <div class="flex flex-wrap justify-center gap-x-4 gap-y-2 mb-3">
         <a href="#" class="text-arena-100 hover:text-trofeu-500 transition font-medium">Facebook</a>
